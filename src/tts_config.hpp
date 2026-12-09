@@ -52,7 +52,8 @@ struct TtsConfig {
 
     float speech_rate = 1.0f;           ///< 语速 (>1.0快, <1.0慢)
     float pitch = 1.0f;                 ///< 音调
-    float noise_scale = 1.0f;           ///< 变化控制 (Matcha 特有)
+    // < 0 用后端默认：matcha:zh-en 0.5，其余 1.0（MatchaBackend 里定）
+    float noise_scale = -1.0f;          ///< 变化控制 (Matcha 特有)
     float noise_scale_w = 1.0f;         ///< 持续时间变化 (Matcha 特有)
 
     // -------------------------------------------------------------------------

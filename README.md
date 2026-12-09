@@ -237,14 +237,18 @@ target_include_directories(your_target PRIVATE ${TTS_SOURCE_DIR}/include)
 
 以下数据基于 K3 平台量化模型构建（`tts_file_demo --provider auto`）实测。每项运行 3 次，表中取 RTF 中位数对应结果；引擎初始化与 warmup 不计入处理时间。
 
-默认 provider 路由：`matcha:zh` / `matcha:en` 使用 SpaceMIT EP 跑声学模型、CPU 跑 vocoder；`matcha:zh-en` 使用 CPU 跑声学模型和 vocoder；Kokoro 当前使用 SpaceMIT EP。
+默认 provider 路由：`matcha:zh` / `matcha:en` 使用 SpaceMIT EP 跑声学模型、CPU 跑 vocoder；`matcha:zh-en` 声学模型和 vocoder 都使用 SpaceMIT EP；Kokoro 当前使用 SpaceMIT EP。
+
+`matcha:zh-en` 默认走 SpaceMIT EP 要求编译时的 spacemit-onnxruntime 为 2.0.8 及以上；更早的版本会把部分只量化了权重的卷积按 int8 激活计算、合成音质变差。这个判断在编译期完成（读 EP 头文件里的 `SpaceMITPROVIDER_VERSION`）：低于 2.0.8 时 auto 自动让 `matcha:zh-en` 的声学模型和 vocoder 走 CPU，不需要任何设置；升级或降级 spacemit-onnxruntime 后要重新编译才会跟着切换。只在想强制走 CPU 时设 `SPACEMIT_TTS_PROVIDER=cpu`；`SPACEMIT_TTS_TRACE=1` 会打印实际用的 provider 和编译时的 EP 版本（`ep_header_version`）。
 
 | 后端 | 测试文本 | 音频时长 | 处理时间 | RTF |
 |------|----------|----------|----------|-----|
 | MATCHA_ZH | "这是一个语音合成测试" | 2565ms | 575ms | 0.22 |
 | MATCHA_EN | "This is a longer English speech synthesis benchmark sentence for measuring real time factor on the K3 platform." | 6873ms | 1608ms | 0.23 |
-| MATCHA_ZH_EN | "今天学Python" | 1920ms | 542ms | 0.28 |
+| MATCHA_ZH_EN | "今天学Python" | 1920ms | 472ms | 0.25 |
 | KOKORO_EN | "This is a spacemit k3 kokoro performance test." | 4950ms | 2026ms | 0.41 |
 | KOKORO_ZH | "这是一个语音合成测试" | 3025ms | 870ms | 0.29 |
+
+`MATCHA_ZH_EN` 一行为改用 SpaceMIT EP 后复测（K3，Bianbu 4.0.8，spacemit-onnxruntime 2.0.8+20261202）；同一块板上改动前（声学模型和 vocoder 都在 CPU）为 1320ms，RTF 0.69。
 
 测试命令：`tts_file_demo -p "<text>" -l <engine> --provider auto`

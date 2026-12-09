@@ -28,6 +28,7 @@
 #include <numeric>
 #include <regex>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -95,13 +96,37 @@ std::string normalizeProviderEnv(const char* name) {
     return normalizeProvider(value, name);
 }
 
+// SpaceMITPROVIDER_VERSION of the EP header this file is built against, "none" without one.
+// The EP library has no runtime version query, so this is the version known at compile time; the
+// header and the library come from the same spacemit-onnxruntime package.
+const char* spacemitEpHeaderVersion() {
+#if defined(USE_SPACEMIT_EP) && defined(SpaceMITPROVIDER_VERSION)
+    return SpaceMITPROVIDER_VERSION;
+#else
+    return "none";
+#endif
+}
+
+// matcha:zh-en on SpaceMIT EP needs spacemit-ep >= 2.0.8: older builds also quantize the
+// activations of weight-only Convs next to an activation-quantized op, which degrades the voice.
+// Compile-time check (see spacemitEpHeaderVersion): after changing the EP version, rebuild.
+bool spacemitEpRunsMatchaZhEn() {
+    int major = 0;
+    int minor = 0;
+    int patch = 0;
+    if (std::sscanf(spacemitEpHeaderVersion(), "%d.%d.%d", &major, &minor, &patch) != 3) {
+        return false;
+    }
+    return std::make_tuple(major, minor, patch) >= std::make_tuple(2, 0, 8);
+}
+
 std::string autoProviderForComponent(
     tts::BackendType backend_type,
     const std::string& component) {
+    if (backend_type == tts::BackendType::MATCHA_ZH_EN) {
+        return spacemitEpRunsMatchaZhEn() ? "spacemit" : "cpu";
+    }
     if (component == "acoustic") {
-        if (backend_type == tts::BackendType::MATCHA_ZH_EN) {
-            return "cpu";
-        }
         return "spacemit";
     }
     return "cpu";
@@ -263,8 +288,11 @@ ErrorInfo MatchaBackend::initialize(const TtsConfig& config) {
 
 #ifdef USE_SPACEMIT_EP
             if (use_spacemit_ep) {
+                // Level 2 keeps the float attention MatMuls (Q*K^T, softmax*V) in float; the default
+                // level quantizes both inputs to int8, which audibly degrades Matcha output.
                 std::unordered_map<std::string, std::string> ep_options = {
-                    {"SPACEMIT_EP_INTRA_THREAD_NUM", std::to_string(ep_threads)}
+                    {"SPACEMIT_EP_INTRA_THREAD_NUM", std::to_string(ep_threads)},
+                    {"SPACEMIT_EP_DENSE_ACCURACY_LEVEL", "2"}
                 };
                 Ort::Status status = Ort::SessionOptionsSpaceMITEnvInit(options, ep_options);
                 if (status.IsOK()) {
@@ -314,6 +342,8 @@ ErrorInfo MatchaBackend::initialize(const TtsConfig& config) {
             std::cout << "[TTS] provider=" << normalizeProvider(config.provider, "config.provider")
                 << " acoustic_provider=" << acoustic_provider
                 << " vocoder_provider=" << vocoder_provider
+                << " ep_header_version=" << spacemitEpHeaderVersion()
+                << " noise_scale=" << internal_config_.noise_scale
                 << " cpu_threads=" << cpu_threads
                 << " ep_threads=" << ep_threads
                 << " profile_prefix=" << (ort_profiling_enabled_ ? ort_profile_prefix_ : "")
@@ -824,7 +854,14 @@ void MatchaBackend::createInternalConfig() {
     internal_config_.sample_rate = sample_rate_;
     internal_config_.speaker_id = config_.speaker_id;
     internal_config_.length_scale = 1.0f / config_.speech_rate;
-    internal_config_.noise_scale = config_.noise_scale;
+    // noise_scale < 0 means the backend default. matcha:zh-en uses 0.5: at 1.0 about half of the
+    // samples misread "Python" (on CPU as well), none in 30 samples at 0.5. matcha:zh and matcha:en
+    // were not checked at 0.5 and keep 1.0.
+    if (config_.noise_scale >= 0.0f) {
+        internal_config_.noise_scale = config_.noise_scale;
+    } else {
+        internal_config_.noise_scale = (type_ == BackendType::MATCHA_ZH_EN) ? 0.5f : 1.0f;
+    }
     internal_config_.output_sample_rate = config_.output_sample_rate;
     internal_config_.target_rms = config_.target_rms;
     internal_config_.compression_ratio = config_.compression_ratio;
