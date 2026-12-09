@@ -96,21 +96,28 @@ std::string normalizeProviderEnv(const char* name) {
     return normalizeProvider(value, name);
 }
 
+// SpaceMITPROVIDER_VERSION of the EP header this file is built against, "none" without one.
+// The EP library has no runtime version query, so this is the version known at compile time; the
+// header and the library come from the same spacemit-onnxruntime package.
+const char* spacemitEpHeaderVersion() {
+#if defined(USE_SPACEMIT_EP) && defined(SpaceMITPROVIDER_VERSION)
+    return SpaceMITPROVIDER_VERSION;
+#else
+    return "none";
+#endif
+}
+
 // matcha:zh-en on SpaceMIT EP needs spacemit-ep >= 2.0.8: older builds also quantize the
 // activations of weight-only Convs next to an activation-quantized op, which degrades the voice.
-// The version comes from the EP header this file is built against (same package as the library).
+// Compile-time check (see spacemitEpHeaderVersion): after changing the EP version, rebuild.
 bool spacemitEpRunsMatchaZhEn() {
-#if defined(USE_SPACEMIT_EP) && defined(SpaceMITPROVIDER_VERSION)
     int major = 0;
     int minor = 0;
     int patch = 0;
-    if (std::sscanf(SpaceMITPROVIDER_VERSION, "%d.%d.%d", &major, &minor, &patch) != 3) {
+    if (std::sscanf(spacemitEpHeaderVersion(), "%d.%d.%d", &major, &minor, &patch) != 3) {
         return false;
     }
     return std::make_tuple(major, minor, patch) >= std::make_tuple(2, 0, 8);
-#else
-    return false;
-#endif
 }
 
 std::string autoProviderForComponent(
@@ -335,6 +342,7 @@ ErrorInfo MatchaBackend::initialize(const TtsConfig& config) {
             std::cout << "[TTS] provider=" << normalizeProvider(config.provider, "config.provider")
                 << " acoustic_provider=" << acoustic_provider
                 << " vocoder_provider=" << vocoder_provider
+                << " ep_header_version=" << spacemitEpHeaderVersion()
                 << " noise_scale=" << internal_config_.noise_scale
                 << " cpu_threads=" << cpu_threads
                 << " ep_threads=" << ep_threads
