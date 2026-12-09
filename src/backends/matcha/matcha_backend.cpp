@@ -98,10 +98,10 @@ std::string normalizeProviderEnv(const char* name) {
 std::string autoProviderForComponent(
     tts::BackendType backend_type,
     const std::string& component) {
+    if (backend_type == tts::BackendType::MATCHA_ZH_EN) {
+        return "spacemit";
+    }
     if (component == "acoustic") {
-        if (backend_type == tts::BackendType::MATCHA_ZH_EN) {
-            return "cpu";
-        }
         return "spacemit";
     }
     return "cpu";
@@ -263,8 +263,11 @@ ErrorInfo MatchaBackend::initialize(const TtsConfig& config) {
 
 #ifdef USE_SPACEMIT_EP
             if (use_spacemit_ep) {
+                // Level 2 keeps the float attention MatMuls (Q*K^T, softmax*V) in float; the default
+                // level quantizes both inputs to int8, which audibly degrades Matcha output.
                 std::unordered_map<std::string, std::string> ep_options = {
-                    {"SPACEMIT_EP_INTRA_THREAD_NUM", std::to_string(ep_threads)}
+                    {"SPACEMIT_EP_INTRA_THREAD_NUM", std::to_string(ep_threads)},
+                    {"SPACEMIT_EP_DENSE_ACCURACY_LEVEL", "2"}
                 };
                 Ort::Status status = Ort::SessionOptionsSpaceMITEnvInit(options, ep_options);
                 if (status.IsOK()) {
