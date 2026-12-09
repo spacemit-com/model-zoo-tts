@@ -28,6 +28,7 @@
 #include <numeric>
 #include <regex>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -95,11 +96,28 @@ std::string normalizeProviderEnv(const char* name) {
     return normalizeProvider(value, name);
 }
 
+// matcha:zh-en on SpaceMIT EP needs spacemit-ep >= 2.0.8: older builds also quantize the
+// activations of weight-only Convs next to an activation-quantized op, which degrades the voice.
+// The version comes from the EP header this file is built against (same package as the library).
+bool spacemitEpRunsMatchaZhEn() {
+#if defined(USE_SPACEMIT_EP) && defined(SpaceMITPROVIDER_VERSION)
+    int major = 0;
+    int minor = 0;
+    int patch = 0;
+    if (std::sscanf(SpaceMITPROVIDER_VERSION, "%d.%d.%d", &major, &minor, &patch) != 3) {
+        return false;
+    }
+    return std::make_tuple(major, minor, patch) >= std::make_tuple(2, 0, 8);
+#else
+    return false;
+#endif
+}
+
 std::string autoProviderForComponent(
     tts::BackendType backend_type,
     const std::string& component) {
     if (backend_type == tts::BackendType::MATCHA_ZH_EN) {
-        return "spacemit";
+        return spacemitEpRunsMatchaZhEn() ? "spacemit" : "cpu";
     }
     if (component == "acoustic") {
         return "spacemit";
