@@ -335,6 +335,7 @@ ErrorInfo MatchaBackend::initialize(const TtsConfig& config) {
             std::cout << "[TTS] provider=" << normalizeProvider(config.provider, "config.provider")
                 << " acoustic_provider=" << acoustic_provider
                 << " vocoder_provider=" << vocoder_provider
+                << " noise_scale=" << internal_config_.noise_scale
                 << " cpu_threads=" << cpu_threads
                 << " ep_threads=" << ep_threads
                 << " profile_prefix=" << (ort_profiling_enabled_ ? ort_profile_prefix_ : "")
@@ -845,7 +846,14 @@ void MatchaBackend::createInternalConfig() {
     internal_config_.sample_rate = sample_rate_;
     internal_config_.speaker_id = config_.speaker_id;
     internal_config_.length_scale = 1.0f / config_.speech_rate;
-    internal_config_.noise_scale = config_.noise_scale;
+    // noise_scale < 0 means the backend default. matcha:zh-en uses 0.5: at 1.0 about half of the
+    // samples misread "Python" (on CPU as well), none in 30 samples at 0.5. matcha:zh and matcha:en
+    // were not checked at 0.5 and keep 1.0.
+    if (config_.noise_scale >= 0.0f) {
+        internal_config_.noise_scale = config_.noise_scale;
+    } else {
+        internal_config_.noise_scale = (type_ == BackendType::MATCHA_ZH_EN) ? 0.5f : 1.0f;
+    }
     internal_config_.output_sample_rate = config_.output_sample_rate;
     internal_config_.target_rms = config_.target_rms;
     internal_config_.compression_ratio = config_.compression_ratio;

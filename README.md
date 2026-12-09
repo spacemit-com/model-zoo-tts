@@ -239,7 +239,7 @@ target_include_directories(your_target PRIVATE ${TTS_SOURCE_DIR}/include)
 
 默认 provider 路由：`matcha:zh` / `matcha:en` 使用 SpaceMIT EP 跑声学模型、CPU 跑 vocoder；`matcha:zh-en` 声学模型和 vocoder 都使用 SpaceMIT EP；Kokoro 当前使用 SpaceMIT EP。
 
-`matcha:zh-en` 默认走 SpaceMIT EP 要求编译时的 spacemit-onnxruntime 为 2.0.8 及以上；更早的版本会把部分只量化了权重的卷积按 int8 激活计算、合成音质变差，所以低于 2.0.8 时 auto 仍让 `matcha:zh-en` 的声学模型和 vocoder 走 CPU。也可设 `SPACEMIT_TTS_PROVIDER=cpu` 强制走 CPU。
+`matcha:zh-en` 默认走 SpaceMIT EP 要求编译时的 spacemit-onnxruntime 为 2.0.8 及以上；更早的版本会把部分只量化了权重的卷积按 int8 激活计算、合成音质变差。低于 2.0.8 时 auto 自动让 `matcha:zh-en` 的声学模型和 vocoder 走 CPU，不需要任何设置；只在想强制走 CPU 时设 `SPACEMIT_TTS_PROVIDER=cpu`。
 
 | 后端 | 测试文本 | 音频时长 | 处理时间 | RTF |
 |------|----------|----------|----------|-----|
