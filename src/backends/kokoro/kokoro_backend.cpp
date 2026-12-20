@@ -478,7 +478,8 @@ ErrorInfo KokoroBackend::initialize(const TtsConfig& config) {
         const int cpu_threads =
             getEnvInt("SPACEMIT_TTS_CPU_THREADS", default_threads);
         const int ep_threads =
-            getEnvInt("SPACEMIT_TTS_EP_THREADS", default_threads);
+            config.ep_affinity.empty()
+            ? getEnvInt("SPACEMIT_TTS_EP_THREADS", default_threads) : config.num_threads;
 
         // Keep the same public provider semantics as Matcha:
         // config.provider -> SPACEMIT_TTS_PROVIDER -> model-specific auto route.
@@ -509,7 +510,13 @@ ErrorInfo KokoroBackend::initialize(const TtsConfig& config) {
             if (const char* ov = std::getenv("SPACEMIT_EP_DISABLE_OP_NAME_FILTER")) {
                 ep_opts["SPACEMIT_EP_DISABLE_OP_NAME_FILTER"] = ov;
             }
+            if (!config.ep_affinity.empty()) {
+                ep_opts["SPACEMIT_EP_INTRA_THREAD_AFFINITY"] = config.ep_affinity;
+            }
             Ort::Status st = Ort::SessionOptionsSpaceMITEnvInit(session_options, ep_opts);
+            if (!st.IsOK() && !config.ep_affinity.empty()) {
+                throw std::runtime_error(st.GetErrorMessage());
+            }
             if (st.IsOK()) {
                 std::cout << "[Kokoro] SpaceMIT EP initialized (ep_threads=" << ep_threads << ")" << std::endl;
             } else {

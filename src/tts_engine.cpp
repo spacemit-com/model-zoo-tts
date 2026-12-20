@@ -15,11 +15,13 @@
 #include <iostream>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "backends/tts_backend.hpp"
+#include "backends/matcha/matcha_backend.hpp"
 
 namespace {
 
@@ -200,6 +202,45 @@ static tts::BackendType convertBackendType(BackendType type) {
     }
 }
 
+bool TtsConfig::SupportsA100Cores() const {
+#if defined(USE_SPACEMIT_EP) && defined(__riscv)
+    switch (backend) {
+        case BackendType::MATCHA_ZH:
+        case BackendType::MATCHA_EN:
+        case BackendType::MATCHA_ZH_EN:
+            return tts::MatchaBackend::usesEp(convertBackendType(backend));
+        case BackendType::KOKORO:
+        case BackendType::KOKORO_EN:
+        case BackendType::KOKORO_ZH:
+            return true;
+        default:
+            return false;
+    }
+#else
+    return false;
+#endif
+}
+
+// The EP takes Linux CPU IDs separated by semicolons, in preference order.
+static std::string epAffinity(const TtsConfig& config) {
+    if (config.a100_cores.empty()) return {};
+    if (!config.SupportsA100Cores() ||
+        !(config.provider.empty() || config.provider == "auto" || config.provider == "spacemit")) {
+        throw std::invalid_argument("a100_cores requires a local SpaceMIT EP model");
+    }
+    std::string affinity;
+    bool used[8] = {};
+    for (int core : config.a100_cores) {
+        if (core < 0 || core >= 8 || used[core]) {
+            throw std::invalid_argument("a100_cores requires distinct K3 core IDs in 0..7");
+        }
+        used[core] = true;
+        if (!affinity.empty()) affinity += ';';
+        affinity += std::to_string(8 + core);
+    }
+    return affinity;
+}
+
 struct TtsEngine::Impl {
     mutable std::mutex mutex;
     std::unique_ptr<tts::ITtsBackend> backend;
@@ -227,7 +268,11 @@ struct TtsEngine::Impl {
         internal_config.sample_rate = cfg.sample_rate;
         internal_config.num_threads = cfg.num_threads;
         internal_config.enable_warmup = cfg.enable_warmup;
-        internal_config.provider = cfg.provider;
+        internal_config.ep_affinity = epAffinity(cfg);
+        internal_config.provider = cfg.a100_cores.empty() ? cfg.provider : "spacemit";
+        if (!cfg.a100_cores.empty()) {
+            internal_config.num_threads = static_cast<int>(cfg.a100_cores.size());
+        }
 
         // 初始化
         auto error = backend->initialize(internal_config);

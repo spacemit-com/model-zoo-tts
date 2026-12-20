@@ -36,6 +36,8 @@ namespace tts {
 
 class MatchaBackend : public ITtsBackend {
 public:
+    static bool usesEp(BackendType type);
+
     /// @brief 构造函数
     /// @param type 后端类型 (MATCHA_ZH, MATCHA_EN, MATCHA_ZH_EN)
     explicit MatchaBackend(BackendType type);

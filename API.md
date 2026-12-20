@@ -63,6 +63,8 @@ struct TtsConfig {
     float speech_rate = 1.0f;           // 语速 (>1.0快, <1.0慢)
     float pitch = 1.0f;                 // 音调
 
+    std::vector<int> a100_cores;        // K3 逻辑编号 0 到 7，空列表保留默认调度
+    bool SupportsA100Cores() const;      // 取决于模型和编译时 EP 版本
     int num_threads = 2;                // 推理线程数（Kokoro 预设为 4）
     bool enable_warmup = true;          // 启动时预热
     std::string provider = "auto";      // auto / cpu / spacemit
