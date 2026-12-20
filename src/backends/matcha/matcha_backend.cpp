@@ -206,6 +206,12 @@ bool shouldUseCpuFallbackForAcoustic(size_t acoustic_tokens) {
 
 namespace tts {
 
+bool MatchaBackend::usesEp(BackendType type) {
+    if (!isSpacemitEpAvailable()) return false;
+    return autoProviderForComponent(type, "acoustic") == "spacemit" ||
+        autoProviderForComponent(type, "vocoder") == "spacemit";
+}
+
 // =============================================================================
 // 构造与析构
 // =============================================================================
@@ -276,7 +282,8 @@ ErrorInfo MatchaBackend::initialize(const TtsConfig& config) {
         close(devnull_fd);
 
         const int cpu_threads = getEnvInt("SPACEMIT_TTS_CPU_THREADS", 3);
-        const int ep_threads = getEnvInt("SPACEMIT_TTS_EP_THREADS", 3);
+        const int ep_threads = config.ep_affinity.empty()
+            ? getEnvInt("SPACEMIT_TTS_EP_THREADS", 3) : config.num_threads;
 
         auto configureSessionOptions = [&](Ort::SessionOptions& options,
             const std::string& profile_name,
@@ -294,7 +301,13 @@ ErrorInfo MatchaBackend::initialize(const TtsConfig& config) {
                     {"SPACEMIT_EP_INTRA_THREAD_NUM", std::to_string(ep_threads)},
                     {"SPACEMIT_EP_DENSE_ACCURACY_LEVEL", "2"}
                 };
+                if (!config.ep_affinity.empty()) {
+                    ep_options["SPACEMIT_EP_INTRA_THREAD_AFFINITY"] = config.ep_affinity;
+                }
                 Ort::Status status = Ort::SessionOptionsSpaceMITEnvInit(options, ep_options);
+                if (!status.IsOK() && !config.ep_affinity.empty()) {
+                    throw std::runtime_error(status.GetErrorMessage());
+                }
                 if (status.IsOK()) {
                     std::cout << "[TTS] SpaceMIT EP initialized for " << profile_name
                         << " (threads=" << ep_threads << ")" << std::endl;

@@ -92,6 +92,11 @@ struct TtsConfig {
 
     std::vector<PronunciationEntry> lexicon;
 
+    // Preferred K3 A100 IDs (0..7) for local SpaceMIT EP sessions.
+    // Empty keeps the provider defaults. A nonempty list sets the EP thread count.
+    std::vector<int> a100_cores;
+    bool SupportsA100Cores() const;
+
     static TtsConfig Preset(const std::string& name);
     static std::vector<std::string> AvailablePresets();
 

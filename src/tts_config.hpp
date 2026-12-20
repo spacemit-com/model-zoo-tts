@@ -69,6 +69,7 @@ struct TtsConfig {
     // 性能配置
     // -------------------------------------------------------------------------
 
+    std::string ep_affinity;        // Per-session SpaceMIT EP CPU list
     int num_threads = 2;                ///< 推理线程数
     bool enable_warmup = true;          ///< 启动时预热
     std::string provider = "auto";      ///< 推理后端: auto/cpu/spacemit
