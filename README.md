@@ -52,6 +52,8 @@ cmake -B build -S . \
 
 所有 backend 使用 `~/.cache/models/tts/` 下的独立缓存目录，首次运行自动下载。手动预置时按下列命令操作。
 
+中文前端按需从 Gitee 获取 [cppjieba](https://gitee.com/spacemit-robotics/cppjieba) 和 [cpp-pinyin](https://gitee.com/spacemit-robotics/cpp-pinyin)，运行账号的词典缓存位于 `~/.cache/thirdparty/`。编译时还会从 [limonp 镜像](https://gitee.com/spacemit-robotics/limonp) 获取 cppjieba 锁定的子模块。离线编译请提前准备包含该子模块的完整缓存。
+
 **模型源**：进迭时空镜像 <https://archive.spacemit.com/spacemit-ai/model_zoo/tts/>
 
 #### Matcha

@@ -302,8 +302,8 @@ std::string TTSModelDownloader::getLanguageModelUrl(const std::string& language)
 bool TTSModelDownloader::gitClone(const std::string& repo_url, const std::string& dest_dir) {
     std::cout << "Cloning " << repo_url << " to " << dest_dir << "..." << std::endl;
 
-    // Full clone (no --depth to ensure all submodules work)
-    std::string command = "git clone \"" + repo_url + "\" \"" + dest_dir + "\" 2>&1";
+    // Runtime dictionaries live in the main repository. Only a build needs headers from submodules.
+    std::string command = "git clone --depth 1 --no-recurse-submodules \"" + repo_url + "\" \"" + dest_dir + "\" 2>&1";
     int result = std::system(command.c_str());
 
     if (result != 0) {
@@ -356,33 +356,20 @@ bool TTSModelDownloader::ensureTextNormFiles(const std::string& language) {
 }
 
 bool TTSModelDownloader::ensureCppJieba() {
-    std::string thirdparty_dir = base_cache_dir_ + "thirdparty";
-    fs::create_directories(thirdparty_dir);
-    std::string cppjieba_dir = thirdparty_dir + "/cppjieba";
-    std::string dict_file = cppjieba_dir + "/dict/jieba.dict.utf8";
-
-    if (fs::exists(dict_file)) {
-        return true;
-    }
-
-    // Remove incomplete directory if exists
-    if (fs::exists(cppjieba_dir)) {
-        std::cout << "Removing incomplete cppjieba directory..." << std::endl;
-        fs::remove_all(cppjieba_dir);
-    }
-
-    // cppjieba 需要 --recursive 克隆子模块 (limonp)
-    std::cout << "Cloning " << CPPJIEBA_REPO << " to " << cppjieba_dir << "..." << std::endl;
-    std::string command =
-        "git clone --recursive \"" + std::string(CPPJIEBA_REPO) + "\" \"" + cppjieba_dir + "\" 2>&1";
-    int result = std::system(command.c_str());
-
-    if (result != 0) {
-        std::cerr << "Failed to clone cppjieba" << std::endl;
+    const fs::path dict = getCppJiebaPath();
+    const auto repo = dict.parent_path();
+    fs::create_directories(repo.parent_path());
+    if ((!fs::exists(repo) || fs::is_empty(repo)) && !gitClone(CPPJIEBA_REPO, repo.string())) {
         return false;
     }
-
-    std::cout << "cppjieba cloned successfully!" << std::endl;
+    // The build may share this checkout. Never remove it to repair a partial dictionary cache.
+    for (const auto* file : {"jieba.dict.utf8", "hmm_model.utf8", "user.dict.utf8", "idf.utf8", "stop_words.utf8"}) {
+        const auto path = dict / file;
+        if (!fs::is_regular_file(path) || fs::file_size(path) == 0) {
+            std::cerr << "Missing or empty cppjieba dictionary: " << path << std::endl;
+            return false;
+        }
+    }
     return true;
 }
 
