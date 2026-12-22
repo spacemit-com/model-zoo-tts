@@ -1,6 +1,15 @@
 module: components/model_zoo/tts
 
 tests:
+  - name: tts-jieba-cache
+    description: Checks runtime dictionaries and the pinned build-only limonp submodule using local Git fixtures.
+    category: functional
+    scopes: [pr]
+    timeout_s: 120
+    workdir: sdk
+    command: |
+      python3 -B components/model_zoo/tts/tests/test_jieba_cache.py
+
   - name: tts-config-contract
     description: Verifies TTS presets, config builders, validation, and audio chunk conversion without loading models.
     category: functional
