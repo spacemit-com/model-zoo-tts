@@ -65,16 +65,21 @@ def verify(home):
     run(*cmake)
     assert installed.read_text() == "pinned"
     run(*offline)
-    # A newer cppjieba gitlink can require a commit absent from the local submodule.
-    (lib / header).write_text("updated")
-    run("git", "commit", "-qam", "new pin", cwd=lib)
-    pin = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=lib, env=env, text=True).strip()
-    run("git", "update-index", "--cacheinfo", "160000", pin, "deps/limonp", cwd=cache)
-    run("git", "commit", "-qm", "update pin", cwd=cache)
+    # A new gitlink may need a commit absent from a live or deinitialized checkout.
     run("git", "remote", "set-url", "origin", "https://example.invalid/old.git", cwd=cache / "deps/limonp")
-    run(*cmake)
-    assert installed.read_text() == "updated"
-    run(*offline)
+    for revision in ("updated", "restored"):
+        if revision == "restored":
+            run("git", "submodule", "deinit", "--", "deps/limonp", cwd=cache)
+            assert not installed.exists()
+        (lib / header).write_text(revision)
+        run("git", "commit", "-qam", "new pin", cwd=lib)
+        pin = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=lib, env=env, text=True).strip()
+        run("git", "update-index", "--cacheinfo", "160000", pin, "deps/limonp", cwd=cache)
+        run("git", "commit", "-qm", "update pin", cwd=cache)
+        assert subprocess.run(offline, env=env, cwd=home, capture_output=True).returncode != 0
+        run(*cmake)
+        assert installed.read_text() == revision
+        run(*offline)
     # Source archives lack Git metadata. They still need a complete offline header tree.
     shutil.rmtree(cache / ".git")
     (cache / "deps/limonp/.git").unlink()
@@ -82,7 +87,7 @@ def verify(home):
     run(binary)
     (cache / "dict/idf.utf8").write_text("")
     assert subprocess.run([binary], env=env, cwd=home, capture_output=True).returncode == 1
-    assert installed.read_text() == "updated"
+    assert installed.read_text() == "restored"
 
 
 if __name__ == "__main__":
