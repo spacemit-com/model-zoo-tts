@@ -14,19 +14,51 @@ fetch_thirdparty(NAME cppjieba
   GIT_REPO "${_CPPJIEBA_GIT_REPO}"
   OUT_SOURCE_DIR CPPJIEBA_DIR)
 
-# The runtime can populate this cache with dictionaries but no submodules.
-# Use cppjieba's gitlink, not the tip of the mirror or the upstream URL in .gitmodules.
-set(_LIMONP_HEADER "${CPPJIEBA_DIR}/deps/limonp/include/limonp/Logging.hpp")
-if(NOT EXISTS "${_LIMONP_HEADER}")
-  if(_FETCH_TP_DISABLED OR NOT EXISTS "${CPPJIEBA_DIR}/.git")
-    message(FATAL_ERROR "Missing ${_LIMONP_HEADER}. Provide the pinned limonp submodule in the cppjieba cache.")
+set(_LIMONP_DIR "${CPPJIEBA_DIR}/deps/limonp")
+set(_LIMONP_REPO "https://gitee.com/spacemit-robotics/limonp.git")
+
+function(_cppjieba_git directory out)
+  execute_process(COMMAND git ${ARGN} WORKING_DIRECTORY "${directory}"
+    OUTPUT_VARIABLE output OUTPUT_STRIP_TRAILING_WHITESPACE RESULT_VARIABLE result)
+  if(NOT result EQUAL 0)
+    message(FATAL_ERROR "Cannot prepare cppjieba's limonp dependency: git ${ARGN}")
   endif()
-  execute_process(
-    COMMAND git -c submodule.deps/limonp.url=https://gitee.com/spacemit-robotics/limonp.git
-            submodule update --init -- deps/limonp
-    WORKING_DIRECTORY "${CPPJIEBA_DIR}"
-    RESULT_VARIABLE _limonp_result)
-  if(NOT _limonp_result EQUAL 0 OR NOT EXISTS "${_LIMONP_HEADER}")
-    message(FATAL_ERROR "Failed to prepare cppjieba's pinned limonp from Gitee")
+  set(${out} "${output}" PARENT_SCOPE)
+endfunction()
+
+# A shared checkout may contain only runtime dictionaries or a stale submodule.
+function(_cppjieba_check_limonp)
+  _cppjieba_git("${CPPJIEBA_DIR}" pinned rev-parse --verify HEAD:deps/limonp)
+  set(current "missing")
+  if(EXISTS "${_LIMONP_DIR}/.git")
+    _cppjieba_git("${_LIMONP_DIR}" current rev-parse --verify HEAD)
   endif()
+  if(current STREQUAL pinned)
+    return()
+  endif()
+  if(_FETCH_TP_DISABLED)
+    message(FATAL_ERROR "Offline cppjieba needs limonp ${pinned}, found ${current}")
+  endif()
+
+  # An existing checkout may still have an upstream remote. Fetch only from the mirror.
+  if(EXISTS "${_LIMONP_DIR}/.git")
+    execute_process(COMMAND git cat-file -e "${pinned}^{commit}"
+      WORKING_DIRECTORY "${_LIMONP_DIR}" RESULT_VARIABLE missing ERROR_QUIET)
+    if(NOT missing EQUAL 0)
+      _cppjieba_git("${_LIMONP_DIR}" ignored fetch --no-tags --no-recurse-submodules "${_LIMONP_REPO}" "${pinned}")
+    endif()
+  endif()
+  _cppjieba_git("${CPPJIEBA_DIR}" ignored -c "submodule.deps/limonp.url=${_LIMONP_REPO}"
+    submodule update --init --checkout --no-fetch -- deps/limonp)
+  _cppjieba_git("${_LIMONP_DIR}" current rev-parse --verify HEAD)
+  if(NOT current STREQUAL pinned)
+    message(FATAL_ERROR "Expected limonp ${pinned}, found ${current}")
+  endif()
+endfunction()
+
+if(EXISTS "${CPPJIEBA_DIR}/.git")
+  _cppjieba_check_limonp()
+endif()
+if(NOT EXISTS "${_LIMONP_DIR}/include/limonp/Logging.hpp")
+  message(FATAL_ERROR "Missing limonp headers. Provide the pinned submodule in the cppjieba cache.")
 endif()

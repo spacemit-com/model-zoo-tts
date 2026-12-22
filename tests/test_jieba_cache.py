@@ -2,6 +2,7 @@
 """Exercise the real dictionary downloader and CMake in a file-only Git environment."""
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 
@@ -55,10 +56,33 @@ def verify(home):
     run(*cmake)
     assert installed.read_text() == "pinned"
     run(*offline)
+    # A cached checkout may have the expected header but point at the mirror tip.
+    run("git", "checkout", "--detach", "origin/HEAD", cwd=cache / "deps/limonp")
+    assert installed.read_text() == "newer"
+    mismatch = subprocess.run(offline, env=env, cwd=home, capture_output=True, text=True)
+    assert mismatch.returncode != 0 and "limonp" in mismatch.stderr
+    assert installed.read_text() == "newer"
+    run(*cmake)
+    assert installed.read_text() == "pinned"
+    run(*offline)
+    # A newer cppjieba gitlink can require a commit absent from the local submodule.
+    (lib / header).write_text("updated")
+    run("git", "commit", "-qam", "new pin", cwd=lib)
+    pin = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=lib, env=env, text=True).strip()
+    run("git", "update-index", "--cacheinfo", "160000", pin, "deps/limonp", cwd=cache)
+    run("git", "commit", "-qm", "update pin", cwd=cache)
+    run("git", "remote", "set-url", "origin", "https://example.invalid/old.git", cwd=cache / "deps/limonp")
+    run(*cmake)
+    assert installed.read_text() == "updated"
+    run(*offline)
+    # Source archives lack Git metadata. They still need a complete offline header tree.
+    shutil.rmtree(cache / ".git")
+    (cache / "deps/limonp/.git").unlink()
+    run(*offline)
     run(binary)
     (cache / "dict/idf.utf8").write_text("")
     assert subprocess.run([binary], env=env, cwd=home, capture_output=True).returncode == 1
-    assert installed.read_text() == "pinned"
+    assert installed.read_text() == "updated"
 
 
 if __name__ == "__main__":
