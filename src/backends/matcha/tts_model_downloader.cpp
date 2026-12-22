@@ -4,7 +4,15 @@
 #include "backends/matcha/tts_model_downloader.hpp"
 
 #include <curl/curl.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#ifdef __APPLE__
+#include <crt_externs.h>
+#else
+#include <unistd.h>
+#endif
 
+#include <cerrno>
 #include <cstdlib>
 #include <filesystem>  // NOLINT(build/c++17)
 #include <fstream>
@@ -15,6 +23,30 @@
 namespace fs = std::filesystem;
 
 namespace tts {
+
+// Cache paths come from HOME. Pass them as individual arguments without a shell.
+static bool runTool(std::string program, std::vector<std::string> args) {
+    std::vector<char*> argv{program.data()};
+    for (auto& arg : args) {
+        argv.push_back(arg.data());
+    }
+    argv.push_back(nullptr);
+    pid_t child;
+#ifdef __APPLE__
+    auto env = *_NSGetEnviron();
+#else
+    auto env = environ;
+#endif
+    if (posix_spawnp(&child, program.c_str(), nullptr, nullptr, argv.data(), env) != 0) {
+        return false;
+    }
+    int status = 0;
+    pid_t waited;
+    do {
+        waited = waitpid(child, &status, 0);
+    } while (waited < 0 && errno == EINTR);
+    return waited == child && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
 
 TTSModelDownloader::TTSModelDownloader() {
     // Set cache directory to ~/.cache/models/tts/matcha-tts/
@@ -219,16 +251,7 @@ bool TTSModelDownloader::downloadFile(const std::string& url, const std::string&
 }
 
 bool TTSModelDownloader::extractTarGz(const std::string& archive_path, const std::string& dest_dir) {
-    // Use system tar command for extraction
-    std::string command = "tar -xzf \"" + archive_path + "\" -C \"" + dest_dir + "\"";
-    int result = std::system(command.c_str());
-
-    if (result != 0) {
-        std::cerr << "Failed to extract archive using tar command" << std::endl;
-        return false;
-    }
-
-    return true;
+    return runTool("tar", {"-xzf", archive_path, "-C", dest_dir});
 }
 
 bool TTSModelDownloader::downloadVocoder() {
@@ -273,10 +296,7 @@ bool TTSModelDownloader::downloadLanguageModel(const std::string& language) {
 
     // Extract without stripping components to preserve directory structure
     std::cout << "Extracting " << language << " TTS models..." << std::endl;
-    std::string command = "tar -xzf \"" + archive_path + "\" -C \"" + cache_dir_ + "\"";
-    int result = std::system(command.c_str());
-
-    if (result != 0) {
+    if (!extractTarGz(archive_path, cache_dir_)) {
         std::cerr << "Failed to extract " << language << " TTS models archive" << std::endl;
         fs::remove(archive_path);
         return false;
@@ -303,10 +323,7 @@ bool TTSModelDownloader::gitClone(const std::string& repo_url, const std::string
     std::cout << "Cloning " << repo_url << " to " << dest_dir << "..." << std::endl;
 
     // Runtime dictionaries live in the main repository. Only a build needs headers from submodules.
-    std::string command = "git clone --depth 1 --no-recurse-submodules \"" + repo_url + "\" \"" + dest_dir + "\" 2>&1";
-    int result = std::system(command.c_str());
-
-    if (result != 0) {
+    if (!runTool("git", {"clone", "--depth", "1", "--no-recurse-submodules", "--", repo_url, dest_dir})) {
         std::cerr << "Failed to clone repository: " << repo_url << std::endl;
         return false;
     }

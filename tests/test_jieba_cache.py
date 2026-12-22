@@ -63,4 +63,7 @@ def verify(home):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
-        verify(Path(directory))
+        # The downloader must pass the absolute cache path to Git literally.
+        home = Path(directory) / "tts cache $HOME"
+        home.mkdir()
+        verify(home)
